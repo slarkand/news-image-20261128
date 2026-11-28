@@ -33,6 +33,16 @@ DESTINATION_FILE = pathlib.Path(DESTINATION_DIR) / "entry.png"
 # The eight bytes at the start of every PNG file.
 PNG_SIGNATURE = bytes((0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
 
+# Where the picture's width and height live: the IHDR chunk starts at
+# byte 8, and its first eight bytes are the width and height, each as
+# four big-endian bytes.
+IHDR_WIDTH_AT = 16
+IHDR_HEIGHT_AT = 20
+
+# The size this front page is drawn at.
+EXPECTED_WIDTH = 1024
+EXPECTED_HEIGHT = 1024
+
 # A 1024x1024 front page is never this small; anything under the floor
 # means the base64 text was cut short somewhere along the way.
 MIN_PICTURE_SIZE = 10_000
@@ -48,11 +58,24 @@ def rebuild_front_page() -> pathlib.Path:
     if len(picture) < MIN_PICTURE_SIZE:
         raise ValueError("decoded entry.png.b64 looks truncated")
 
+    # Read the picture's declared size straight out of its IHDR chunk
+    # and refuse to write a picture of the wrong size.
+    width = int.from_bytes(picture[IHDR_WIDTH_AT:IHDR_WIDTH_AT + 4], "big")
+    height = int.from_bytes(picture[IHDR_HEIGHT_AT:IHDR_HEIGHT_AT + 4], "big")
+    if (width, height) != (EXPECTED_WIDTH, EXPECTED_HEIGHT):
+        raise ValueError(
+            f"decoded entry.png.b64 is {width}x{height}, "
+            f"expected {EXPECTED_WIDTH}x{EXPECTED_HEIGHT}"
+        )
+
     DESTINATION_FILE.parent.mkdir(parents=True, exist_ok=True)
     DESTINATION_FILE.write_bytes(picture)
 
     digest = hashlib.sha256(picture).hexdigest()
-    print(f"wrote {DESTINATION_FILE} ({len(picture)} bytes, sha256 {digest})")
+    print(
+        f"wrote {DESTINATION_FILE} ({width}x{height}, "
+        f"{len(picture)} bytes, sha256 {digest})"
+    )
     return DESTINATION_FILE
 
 
